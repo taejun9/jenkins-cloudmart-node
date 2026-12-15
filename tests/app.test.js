@@ -105,8 +105,8 @@ test("v1.1: 10 percent discount on 258000 won", async (t) => {
   const a = await setup(t);
   const [, o] = await a.order([{ id: "cloud", quantity: 2 }]);
   assert.equal(o.subtotal, 258000);
-  assert.equal(o.discount, 0);
-  assert.equal(o.total, 258000);
+  assert.equal(o.discount, 25800);
+  assert.equal(o.total, 232200);
 });
 test("empty order rejected", async (t) => {
   const a = await setup(t);
