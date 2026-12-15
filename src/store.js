@@ -7,7 +7,7 @@ import {
 } from "node:fs";
 import { dirname } from "node:path";
 import { randomUUID } from "node:crypto";
-export const policy = { threshold: 200000, discountPercent: 0 };
+export const policy = { threshold: 200000, discountPercent: 10 };
 export const catalog = [
   {
     id: "cloud",
