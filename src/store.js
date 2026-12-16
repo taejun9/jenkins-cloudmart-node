@@ -8,6 +8,25 @@ import {
 import { dirname } from "node:path";
 import { randomUUID } from "node:crypto";
 export const policy = { threshold: 200000, discountPercent: 10 };
+// Coupon codes may be reused across separate educational orders.
+const coupons = [
+  { code: "CLOUD10", type: "percent", value: 10 },
+  { code: "AI20", type: "percent", value: 20 },
+  { code: "WELCOME5000", type: "fixed", value: 5000 },
+  { code: "EXPIRED10", type: "percent", value: 10, expiresAt: "2000-01-01T00:00:00Z" },
+];
+const isActive = (c) => !c.expiresAt || Date.now() < Date.parse(c.expiresAt);
+export const activeCoupons = () =>
+  coupons.filter(isActive).map(({ code, type, value }) => ({ code, type, value }));
+function resolveCoupon(raw) {
+  if (raw === undefined || raw === null || raw === "") return null;
+  if (typeof raw !== "string") throw new StoreError("쿠폰은 한 개만 입력해 주세요.");
+  const code = raw.trim().toUpperCase();
+  if (!code) return null;
+  const coupon = coupons.find((c) => c.code === code);
+  if (!coupon || !isActive(coupon)) throw new StoreError("유효하지 않거나 만료된 쿠폰입니다.");
+  return coupon;
+}
 export const catalog = [
   {
     id: "cloud",
@@ -96,7 +115,8 @@ export function createStore(file) {
   return {
     products: () => structuredClone(state.products),
     orders: () => structuredClone(state.orders),
-    order(items) {
+    order(items, rawCoupon) {
+    const coupon = resolveCoupon(rawCoupon);
       if (!Array.isArray(items) || !items.length || items.length > 30)
         throw new StoreError("상품을 선택해 주세요.");
       const quantities = new Map();
@@ -128,10 +148,16 @@ export function createStore(file) {
         });
       }
       const subtotal = lines.reduce((a, b) => a + b.total, 0);
-      const discount =
+      const automaticDiscount =
         subtotal >= policy.threshold
           ? Math.floor((subtotal * policy.discountPercent) / 100)
           : 0;
+      const couponDiscount = !coupon
+        ? 0
+        : coupon.type === "percent"
+          ? Math.floor((subtotal * coupon.value) / 100)
+          : coupon.value;
+      const discount = Math.min(subtotal, Math.max(automaticDiscount, couponDiscount));
       const order = {
         id: randomUUID(),
         createdAt: new Date().toISOString(),
@@ -139,6 +165,13 @@ export function createStore(file) {
         subtotal,
         discount,
         total: subtotal - discount,
+        coupon: coupon?.code || null,
+        discountSource:
+          couponDiscount > automaticDiscount
+            ? "coupon"
+            : automaticDiscount > 0
+              ? "automatic"
+              : "none",
       };
       next.orders.unshift(order);
       save(next);

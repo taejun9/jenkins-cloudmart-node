@@ -91,17 +91,33 @@ function renderCart() {
     );
   }
   const policy = info.policy || { threshold: Infinity, discountPercent: 0 };
-  const discount =
+  const automatic =
     subtotal >= policy.threshold
       ? Math.floor((subtotal * policy.discountPercent) / 100)
       : 0;
+  const code = $("couponCode").value.trim().toUpperCase();
+  const coupon = (info.coupons || []).find((c) => c.code === code);
+  const invalid = Boolean(code && !coupon);
+  const offer = !coupon
+    ? 0
+    : coupon.type === "percent"
+      ? Math.floor((subtotal * coupon.value) / 100)
+      : coupon.value;
+  const discount = Math.min(subtotal, Math.max(automatic, offer));
+  $("couponMessage").textContent = invalid
+    ? "유효한 쿠폰을 입력해 주세요."
+    : code
+      ? offer > automatic
+        ? "쿠폰 할인 적용"
+        : "기존 구매 할인 유지 (중복 할인 없음)"
+      : "구매 할인과 쿠폰 중 더 큰 할인 적용";
   $("cartItems").innerHTML =
     lines.join("") || '<p class="muted">장바구니가 비어 있습니다.</p>';
   $("count").textContent = count;
   $("subtotal").textContent = won(subtotal);
   $("discount").textContent = won(discount);
   $("total").textContent = won(subtotal - discount);
-  $("checkout").disabled = busy || count === 0;
+  $("checkout").disabled = busy || count === 0 || invalid;
 }
 function add(id) {
   const p = products.find((x) => x.id === id);
@@ -159,6 +175,13 @@ $("cartOpen").onclick = () => {
   $("cart").showModal();
 };
 $("cartClose").onclick = () => $("cart").close();
+$("couponCode").oninput = renderCart;
+$("couponChips").onclick = (e) => {
+  if (e.target.dataset.coupon) {
+    $("couponCode").value = e.target.dataset.coupon;
+    renderCart();
+  }
+};
 $("cartItems").onclick = (e) => {
   const { minus, plus, remove } = e.target.dataset;
   if (plus) add(plus);
@@ -183,7 +206,8 @@ $("checkout").onclick = async () => {
       }),
     });
     cart.clear();
-    $("cart").close();
+    $("couponCode").value = "";
+      $("cart").close();
     toast(`주문 완료 · ${won(o.total)}`);
     await refresh();
   } catch (e) {
@@ -196,6 +220,9 @@ $("checkout").onclick = async () => {
 };
 try {
   info = await api("/api/info");
+  $("couponChips").innerHTML = (info.coupons || [])
+    .map((c) => `<button type="button" data-coupon="${esc(c.code)}">${esc(c.code)} · ${c.type === "percent" ? c.value + "%" : won(c.value)}</button>`)
+    .join("");
   $("version").textContent = `v${info.version}`;
   $("build").textContent = info.build === "local" ? "LOCAL" : `#${info.build}`;
   $("commit").textContent = `Git Commit: ${info.commit.slice(0, 12)}`;

@@ -2,7 +2,7 @@ import { createServer } from "node:http";
 import { readFileSync, realpathSync } from "node:fs";
 import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { createStore, StoreError, policy } from "./store.js";
+import { createStore, StoreError, policy, activeCoupons } from "./store.js";
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const pkg = JSON.parse(readFileSync(resolve(root, "package.json"), "utf8"));
 const assets = {
@@ -56,6 +56,7 @@ export function createApp({
           commit: meta.commit || "local",
           build: meta.build || "local",
           policy,
+          coupons: activeCoupons(),
         });
       if (method === "GET" && path === "/api/products")
         return send(res, 200, store.products());
@@ -80,7 +81,7 @@ export function createApp({
         } catch {
           return send(res, 400, { error: "잘못된 JSON입니다." });
         }
-        return send(res, 201, store.order(body?.items));
+        return send(res, 201, store.order(body?.items, body?.coupon));
       }
       return send(res, 404, { error: "Not found" });
     } catch (e) {

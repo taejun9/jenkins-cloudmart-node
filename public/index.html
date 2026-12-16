@@ -132,11 +132,7 @@
         <button id="cartClose" class="outline" aria-label="닫기">✕</button>
       </div>
       <div id="cartItems"></div>
-      <div class="summary">
-        <div>상품 금액 <strong id="subtotal">₩0</strong></div>
-        <div>할인 <strong id="discount">₩0</strong></div>
-        <div class="total">결제 예정 금액 <strong id="total">₩0</strong></div>
-      </div>
+      <div class="coupon-panel"><label for="couponCode">🎟 할인 쿠폰 (선택)</label><input id="couponCode" maxlength="40" placeholder="예: AI20" autocomplete="off"><div class="coupon-chips" id="couponChips"></div><p id="couponMessage" class="muted" aria-live="polite"></p></div>
       <button id="checkout" class="primary wide">교육용 주문 등록 ↗</button>
       <p class="muted">실제 결제는 발생하지 않습니다.</p>
     </dialog>
