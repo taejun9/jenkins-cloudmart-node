@@ -21,11 +21,11 @@ async function setup(t) {
       const r = await fetch(base + path);
       return [r.status, await r.json()];
     },
-    order: async (items) => {
+    order: async (items, extra = {}) => {
       const r = await fetch(base + "/api/orders", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ items }),
+        body: JSON.stringify({ items, ...extra }),
       });
       return [r.status, await r.json()];
     },
@@ -111,4 +111,54 @@ test("v1.1: 10 percent discount on 258000 won", async (t) => {
 test("empty order rejected", async (t) => {
   const a = await setup(t);
   assert.equal((await a.order([]))[0], 400);
+});
+test("CLOUD10 discounts a 129000 won order", async (t) => {
+  const a = await setup(t);
+  const [s, o] = await a.order([{ id: "cloud", quantity: 1 }], { coupon: " cloud10 " });
+  assert.equal(s, 201);
+  assert.equal(o.discount, 12900);
+  assert.equal(o.total, 116100);
+  assert.equal(o.coupon, "CLOUD10");
+});
+test("AI20 beats automatic discount without stacking", async (t) => {
+  const a = await setup(t);
+  const [s, o] = await a.order([{ id: "cloud", quantity: 2 }], { coupon: "AI20" });
+  assert.equal(s, 201);
+  assert.equal(o.discount, 51600);
+  assert.equal(o.total, 206400);
+});
+test("automatic discount beats weaker fixed coupon", async (t) => {
+  const a = await setup(t);
+  const [s, o] = await a.order([{ id: "cloud", quantity: 2 }], { coupon: "WELCOME5000" });
+  assert.equal(s, 201);
+  assert.equal(o.discount, 25800);
+  assert.equal(o.total, 232200);
+});
+test("WELCOME5000 fixed discount ignores client discount", async (t) => {
+  const a = await setup(t);
+  const [s, o] = await a.order([{ id: "agent", quantity: 1 }], { coupon: "WELCOME5000", discount: 89000 });
+  assert.equal(s, 201);
+  assert.equal(o.discount, 5000);
+  assert.equal(o.total, 84000);
+});
+test("unknown coupon is rejected without changing stock", async (t) => {
+  const a = await setup(t);
+  assert.equal((await a.order([{ id: "cloud", quantity: 1 }], { coupon: "NOPE" }))[0], 400);
+  assert.equal((await a.get("/api/products"))[1][0].stock, 12);
+  assert.equal((await a.get("/api/orders"))[1].length, 0);
+});
+test("expired coupon is rejected", async (t) => {
+  const a = await setup(t);
+  assert.equal((await a.order([{ id: "cloud", quantity: 1 }], { coupon: "EXPIRED10" }))[0], 400);
+});
+test("multiple coupons are rejected", async (t) => {
+  const a = await setup(t);
+  assert.equal((await a.order([{ id: "cloud", quantity: 1 }], { coupon: ["CLOUD10", "AI20"] }))[0], 400);
+});
+test("coupon metadata exposes only active codes", async (t) => {
+  const a = await setup(t);
+  const [s, b] = await a.get("/api/info");
+  assert.equal(s, 200);
+  assert.equal(b.coupons.length, 3);
+  assert.ok(!b.coupons.some((c) => c.code === "EXPIRED10"));
 });
