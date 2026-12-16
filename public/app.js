@@ -203,6 +203,7 @@ $("checkout").onclick = async () => {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         items: [...cart].map(([id, quantity]) => ({ id, quantity })),
+        coupon: $("couponCode").value.trim().toUpperCase(),
       }),
     });
     cart.clear();
