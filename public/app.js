@@ -104,13 +104,16 @@ function renderCart() {
       ? Math.floor((subtotal * coupon.value) / 100)
       : coupon.value;
   const discount = Math.min(subtotal, Math.max(automatic, offer));
-  $("couponMessage").textContent = invalid
-    ? "유효한 쿠폰을 입력해 주세요."
-    : code
-      ? offer > automatic
-        ? "쿠폰 할인 적용"
-        : "기존 구매 할인 유지 (중복 할인 없음)"
-      : "구매 할인과 쿠폰 중 더 큰 할인 적용";
+  const couponMessage = $("couponMessage");
+  if (couponMessage) {
+    couponMessage.textContent = invalid
+      ? "유효한 쿠폰을 입력해 주세요."
+      : code
+        ? offer > automatic
+          ? "쿠폰 할인 적용"
+          : "기존 구매 할인 유지 (중복 할인 없음)"
+        : "구매 할인과 쿠폰 중 더 큰 할인 적용";
+  }
   $("cartItems").innerHTML =
     lines.join("") || '<p class="muted">장바구니가 비어 있습니다.</p>';
   $("count").textContent = count;
