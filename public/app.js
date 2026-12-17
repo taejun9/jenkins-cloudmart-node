@@ -128,16 +128,69 @@ function add(id) {
   renderCart();
   toast(`${p.name} 장바구니 추가`);
 }
+let cancelling = false;
+
 function renderOrders() {
   $("orderList").innerHTML =
     orders
-      .map(
-        (o) =>
-          `<div class="order"><div><strong>${esc(o.items.map((i) => `${i.name} × ${i.quantity}`).join(", "))}</strong><br><small>${esc(new Date(o.createdAt).toLocaleString("ko-KR"))} · ${esc(o.id.slice(0, 8))}</small></div><strong>${won(o.total)}</strong></div>`,
-      )
+      .map((o) => {
+        const cancelled = o.status === "CANCELLED";
+
+        return `<div class="order">
+          <div>
+            <strong>${esc(o.items.map((i) => `${i.name} × ${i.quantity}`).join(", "))}</strong>
+            <br>
+            <small>${esc(new Date(o.createdAt).toLocaleString("ko-KR"))} · ${esc(o.id.slice(0, 8))}</small>
+            <br>
+            <span class="order-state ${cancelled ? "cancelled" : "completed"}">
+              ${cancelled ? "취소 완료" : "주문 완료"}
+            </span>
+          </div>
+          <div class="order-action">
+            <strong>${won(o.total)}</strong>
+            ${
+              cancelled
+                ? ""
+                : `<button type="button"
+                    class="cancel-order"
+                    data-cancel="${esc(o.id)}"
+                    ${cancelling ? "disabled" : ""}>
+                    주문 취소
+                  </button>`
+            }
+          </div>
+        </div>`;
+      })
       .join("") ||
     '<p class="muted">아직 주문 내역이 없습니다. 첫 주문을 등록해 보세요.</p>';
 }
+
+$("orderList").onclick = async (e) => {
+  const id = e.target.closest("[data-cancel]")?.dataset.cancel;
+
+  if (!id || cancelling) return;
+
+  if (!confirm("주문을 취소하고 재고를 복구할까요?")) return;
+
+  cancelling = true;
+  renderOrders();
+
+  try {
+    await api(`/api/orders/${encodeURIComponent(id)}/cancel`, {
+      method: "POST",
+    });
+
+    toast("주문 취소 및 재고 복구 완료");
+    await refresh();
+  } catch (error) {
+    toast(error.message);
+    await refresh().catch(() => {});
+  } finally {
+    cancelling = false;
+    renderOrders();
+  }
+};
+
 async function refresh() {
   [products, orders] = await Promise.all([
     api("/api/products"),

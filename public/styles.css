@@ -680,3 +680,39 @@ button:disabled {
   margin: 8px 0 0;
   font-size: 12px;
 }
+
+.order-action {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+}
+
+.order-state {
+  display: inline-block;
+  margin-top: 6px;
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+.order-state.completed {
+  color: #6ee7b7;
+}
+
+.order-state.cancelled {
+  color: #fda4af;
+}
+
+.cancel-order {
+  border: 1px solid #fb7185;
+  border-radius: 8px;
+  background: #451a32;
+  color: #fecdd3;
+  padding: 6px 10px;
+  cursor: pointer;
+}
+
+.cancel-order:disabled {
+  opacity: 0.5;
+  cursor: wait;
+}
