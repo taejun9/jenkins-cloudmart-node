@@ -114,7 +114,41 @@ export function createStore(file) {
   }
   return {
     products: () => structuredClone(state.products),
-    orders: () => structuredClone(state.orders),
+
+    orders: () =>
+      structuredClone(state.orders).map((order) => ({
+        ...order,
+        status: order.status ?? "COMPLETED",
+      })),
+
+    cancel(id) {
+      const next = structuredClone(state);
+      const order = next.orders.find((item) => item.id === id);
+
+      if (!order)
+        throw new StoreError("존재하지 않는 주문입니다.", 404);
+
+      if ((order.status ?? "COMPLETED") !== "COMPLETED")
+        throw new StoreError("취소할 수 없는 주문입니다.", 409);
+
+      for (const item of order.items) {
+        const product = next.products.find(
+          (product) => product.id === item.id,
+        );
+
+        if (!product)
+          throw new StoreError("재고 복구 대상 상품이 없습니다.", 409);
+
+        product.stock += item.quantity;
+      }
+
+      order.status = "CANCELLED";
+      order.cancelledAt = new Date().toISOString();
+
+      save(next);
+      return structuredClone(order);
+    },
+
     order(items, rawCoupon) {
     const coupon = resolveCoupon(rawCoupon);
       if (!Array.isArray(items) || !items.length || items.length > 30)
@@ -160,6 +194,7 @@ export function createStore(file) {
       const discount = Math.min(subtotal, Math.max(automaticDiscount, couponDiscount));
       const order = {
         id: randomUUID(),
+        status: "COMPLETED",
         createdAt: new Date().toISOString(),
         items: lines,
         subtotal,
