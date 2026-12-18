@@ -308,3 +308,6 @@ test("shipping state persists after reopening JSON store", async t => {
   await a.advance(o.id);
   assert.equal(createStore(a.file).orders()[0].status, "PREPARING");
 });
+
+
+test('CloudMart AI UI points to same-origin recommendation and agent routes',async t=>{const a=await setup(t);const html=readFileSync(new URL('../public/index.html',import.meta.url),'utf8');const js=readFileSync(new URL('../public/app.js',import.meta.url),'utf8');assert.match(html,/id="aiForm"/);assert.match(html,/value="recommend"/);assert.match(html,/value="agent"/);assert.ok(js.includes("'/api/ai/' + mode"));});

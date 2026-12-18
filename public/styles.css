@@ -815,3 +815,9 @@ button:disabled {
     min-width: 112px;
   }
 }
+.ai-panel {margin: 24px 0; background: linear-gradient(135deg,#152443,#231a40); padding: 24px; border-radius: 16px;}
+.ai-panel form {display:grid; gap:10px;}
+.ai-panel input {background:#0b1222;color:#e2e8f0;border:1px solid #64748b;border-radius:8px;padding:12px;max-width:100%;}
+.ai-actions {display:flex;gap:10px;flex-wrap:wrap;}
+.ai-panel p {overflow-wrap:anywhere;}
+.ai-panel button:disabled {opacity:.5;cursor:wait;}
