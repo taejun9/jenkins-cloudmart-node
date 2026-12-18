@@ -1,0 +1,1 @@
+278031907796.dkr.ecr.ap-northeast-2.amazonaws.com/cloudmart-ai@sha256:ed5efaba9f8399ec1541b3c3b15bbdac8843a105c0239a44b018e8c9e14c9e1d

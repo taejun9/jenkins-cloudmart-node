@@ -1,0 +1,1 @@
+arn:aws:ecs:ap-northeast-2:278031907796:task-definition/cloudmart-ai:1
