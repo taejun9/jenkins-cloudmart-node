@@ -67,6 +67,7 @@ export async function createDynamoStore() {
     products: () => query('products'),
     orders: () => query('orders'),
     order: (...args) => mutate('order', ...args),
-    cancel: (...args) => mutate('cancel', ...args)
+    cancel: (...args) => mutate('cancel', ...args),
+    advance: (...args) => mutate('advance', ...args)
   };
 }

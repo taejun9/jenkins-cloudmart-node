@@ -101,17 +101,14 @@ export class StoreError extends Error {
     this.status = status;
   }
 }
-export function createStore(file) {
-  let state = existsSync(file)
-    ? JSON.parse(readFileSync(file, "utf8"))
-    : { products: structuredClone(catalog), orders: [] };
+export function createStateStore(initial, persist = () => {}) {
+  let state = structuredClone(initial);
+
   function save(next) {
-    mkdirSync(dirname(file), { recursive: true });
-    const temp = `${file}.${randomUUID()}.tmp`;
-    writeFileSync(temp, JSON.stringify(next, null, 2), { mode: 0o600 });
-    renameSync(temp, file);
+    persist(next);
     state = next;
   }
+
   return {
     products: () => structuredClone(state.products),
 
@@ -121,6 +118,29 @@ export function createStore(file) {
         status: order.status ?? "COMPLETED",
       })),
 
+    advance(id) {
+      const next = structuredClone(state);
+      const order = next.orders.find((item) => item.id === id);
+
+      if (!order)
+        throw new StoreError("존재하지 않는 주문입니다.", 404);
+
+      const nextStatus = {
+        COMPLETED: "PREPARING",
+        PREPARING: "SHIPPING",
+        SHIPPING: "DELIVERED",
+      }[order.status ?? "COMPLETED"];
+
+      if (!nextStatus)
+        throw new StoreError("배송 상태를 변경할 수 없습니다.", 409);
+
+      order.status = nextStatus;
+      order.updatedAt = new Date().toISOString();
+
+      save(next);
+      return structuredClone(order);
+    },
+
     cancel(id) {
       const next = structuredClone(state);
       const order = next.orders.find((item) => item.id === id);
@@ -128,7 +148,7 @@ export function createStore(file) {
       if (!order)
         throw new StoreError("존재하지 않는 주문입니다.", 404);
 
-      if ((order.status ?? "COMPLETED") !== "COMPLETED")
+      if (!["COMPLETED", "PREPARING"].includes(order.status ?? "COMPLETED"))
         throw new StoreError("취소할 수 없는 주문입니다.", 409);
 
       for (const item of order.items) {
@@ -213,4 +233,22 @@ export function createStore(file) {
       return structuredClone(order);
     },
   };
+}
+
+export function createStore(file) {
+  const initial = existsSync(file)
+    ? JSON.parse(readFileSync(file, "utf8"))
+    : { products: structuredClone(catalog), orders: [] };
+
+  return createStateStore(initial, (next) => {
+    mkdirSync(dirname(file), { recursive: true });
+
+    const temp = `${file}.${randomUUID()}.tmp`;
+
+    writeFileSync(temp, JSON.stringify(next, null, 2), {
+      mode: 0o600,
+    });
+
+    renameSync(temp, file);
+  });
 }

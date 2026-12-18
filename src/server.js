@@ -3,6 +3,7 @@ import { readFileSync, realpathSync } from "node:fs";
 import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createStore, StoreError, policy, activeCoupons } from "./store.js";
+import { buildStats } from "./stats.js";
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const pkg = JSON.parse(readFileSync(resolve(root, "package.json"), "utf8"));
 const assets = {
@@ -20,7 +21,15 @@ function metadata() {
 export function createApp({
   dataFile = process.env.DATA_FILE || resolve(process.cwd(), "data/store.json"),
 } = {}) {
-  const store = createStore(dataFile);
+  const storePromise =
+    process.env.STORE_BACKEND === "dynamodb"
+      ? import("./dynamoStore.js").then(async ({ createDynamoStore }) => {
+          const dynamoStore = await createDynamoStore();
+          await dynamoStore.ready();
+          return dynamoStore;
+        })
+      : Promise.resolve(createStore(dataFile));
+
   const meta = metadata();
   const send = (res, status, value) => {
     res.writeHead(status, {
@@ -58,17 +67,30 @@ export function createApp({
           policy,
           coupons: activeCoupons(),
         });
+      const store = await storePromise;
+
       if (method === "GET" && path === "/api/products")
-        return send(res, 200, store.products());
+        return send(res, 200, await store.products());
+
       if (method === "GET" && path === "/api/orders")
-        return send(res, 200, store.orders());
+        return send(res, 200, await store.orders());
+
+      if (method === "GET" && path === "/api/stats")
+        return send(res, 200, buildStats(await store.orders()));
+
+      const advanceMatch = path.match(
+        /^\/api\/orders\/([^/]+)\/next-status$/,
+      );
+
+      if (method === "POST" && advanceMatch)
+        return send(res, 200, await store.advance(advanceMatch[1]));
 
       const cancelMatch = path.match(
         /^\/api\/orders\/([^/]+)\/cancel$/,
       );
 
       if (method === "POST" && cancelMatch)
-        return send(res, 200, store.cancel(cancelMatch[1]));
+        return send(res, 200, await store.cancel(cancelMatch[1]));
 
       if (method === "POST" && path === "/api/orders") {
         if (!String(req.headers["content-type"]).startsWith("application/json"))
@@ -89,7 +111,7 @@ export function createApp({
         } catch {
           return send(res, 400, { error: "잘못된 JSON입니다." });
         }
-        return send(res, 201, store.order(body?.items, body?.coupon));
+        return send(res, 201, await store.order(body?.items, body?.coupon));
       }
       return send(res, 404, { error: "Not found" });
     } catch (e) {
