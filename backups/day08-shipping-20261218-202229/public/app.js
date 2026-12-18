@@ -1,0 +1,294 @@
+const $ = (id) => document.getElementById(id),
+  won = (n) =>
+    new Intl.NumberFormat("ko-KR", {
+      style: "currency",
+      currency: "KRW",
+    }).format(n),
+  esc = (s) =>
+    String(s).replace(
+      /[&<>"']/g,
+      (c) =>
+        ({
+          "&": "&amp;",
+          "<": "&lt;",
+          ">": "&gt;",
+          '"': "&quot;",
+          "'": "&#39;",
+        })[c],
+    );
+const icons = {
+  cloud:
+    '<path d="M16 44h32a12 12 0 0 0 0-24 18 18 0 0 0-34 4A10 10 0 0 0 16 44Z"/><path d="M32 28v23m-7-7 7 7 7-7"/>',
+  cpu: '<rect x="15" y="15" width="34" height="34" rx="6"/><rect x="24" y="24" width="16" height="16" rx="3"/><path d="M22 6v9m10-9v9m10-9v9M22 49v9m10-9v9m10-9v9M6 22h9M6 32h9M6 42h9m34-20h9m-9 10h9m-9 10h9"/>',
+  bot: '<rect x="12" y="19" width="40" height="33" rx="10"/><path d="M32 19V9m-5 0h10M5 30v12m54-12v12M25 43h14"/><circle cx="23" cy="32" r="3"/><circle cx="41" cy="32" r="3"/>',
+  network:
+    '<rect x="23" y="5" width="18" height="15" rx="3"/><rect x="5" y="43" width="18" height="15" rx="3"/><rect x="41" y="43" width="18" height="15" rx="3"/><path d="M32 20v14M14 43v-9h36v9"/>',
+  database:
+    '<ellipse cx="32" cy="15" rx="22" ry="9"/><path d="M10 15v35c0 12 44 12 44 0V15M10 32c0 12 44 12 44 0"/>',
+  box: '<path d="M32 6 57 20v25L32 59 7 45V20Z M7 20l25 14 25-14M32 34v25M20 13l25 14"/>',
+};
+const colors = {
+  blue: ["#71d9ff", "#215a9a"],
+  purple: ["#c0a0ff", "#573a9a"],
+  pink: ["#ff9dd4", "#833c78"],
+  teal: ["#63efcb", "#1e746b"],
+  orange: ["#ffc082", "#885327"],
+  indigo: ["#a4adff", "#424b9a"],
+};
+let products = [],
+  orders = [],
+  info = {},
+  category = "All",
+  cart = new Map(),
+  busy = false,
+  timer;
+async function api(path, opts) {
+  const res = await fetch(path, opts);
+  const data = await res.json();
+  if (!res.ok) throw Error(data.error || `HTTP ${res.status}`);
+  return data;
+}
+function toast(text) {
+  $("toast").textContent = text;
+  $("toast").classList.add("show");
+  clearTimeout(timer);
+  timer = setTimeout(() => $("toast").classList.remove("show"), 3000);
+}
+function renderProducts() {
+  const q = $("search").value.trim().toLowerCase();
+  const selected = products.filter(
+    (p) =>
+      (category === "All" || p.category === category) &&
+      `${p.name} ${p.desc}`.toLowerCase().includes(q),
+  );
+  $("products").innerHTML =
+    selected
+      .map((p) => {
+        const [a, g] = colors[p.color];
+        return `<article class="product" style="--accent:${a};--glow:${g}"><div class="product-art"><span class="tag">${esc(p.tag)}</span><svg viewBox="0 0 64 64" aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">${icons[p.icon]}</svg></div><div class="product-body"><span class="category">${esc(p.category.toUpperCase())}</span><h3>${esc(p.name)}</h3><p>${esc(p.desc)}</p><div class="price-row"><div><span class="price">${won(p.price)}</span><span class="stock">재고 ${p.stock}개</span></div><button class="add" data-add="${esc(p.id)}" ${p.stock === 0 ? "disabled" : ""}>+ 담기</button></div></div></article>`;
+      })
+      .join("") || '<p class="muted">검색 결과가 없습니다.</p>';
+}
+function renderFilters() {
+  $("filters").innerHTML = ["All", ...new Set(products.map((p) => p.category))]
+    .map(
+      (c) =>
+        `<button data-cat="${esc(c)}" class="${c === category ? "active" : ""}">${c === "All" ? "전체 상품" : esc(c)}</button>`,
+    )
+    .join("");
+}
+function renderCart() {
+  let subtotal = 0,
+    count = 0;
+  const lines = [];
+  for (const [id, qty] of cart) {
+    const p = products.find((x) => x.id === id);
+    if (!p) continue;
+    subtotal += p.price * qty;
+    count += qty;
+    lines.push(
+      `<div class="cartline"><div><strong>${esc(p.name)}</strong><div class="muted">${won(p.price * qty)}</div></div><div class="qty"><button data-minus="${id}">−</button>${qty}<button data-plus="${id}">+</button><button data-remove="${id}" aria-label="삭제">×</button></div></div>`,
+    );
+  }
+  const policy = info.policy || { threshold: Infinity, discountPercent: 0 };
+  const automatic =
+    subtotal >= policy.threshold
+      ? Math.floor((subtotal * policy.discountPercent) / 100)
+      : 0;
+  const code = $("couponCode").value.trim().toUpperCase();
+  const coupon = (info.coupons || []).find((c) => c.code === code);
+  const invalid = Boolean(code && !coupon);
+  const offer = !coupon
+    ? 0
+    : coupon.type === "percent"
+      ? Math.floor((subtotal * coupon.value) / 100)
+      : coupon.value;
+  const discount = Math.min(subtotal, Math.max(automatic, offer));
+  const couponMessage = $("couponMessage");
+  if (couponMessage) {
+    couponMessage.textContent = invalid
+      ? "유효한 쿠폰을 입력해 주세요."
+      : code
+        ? offer > automatic
+          ? "쿠폰 할인 적용"
+          : "기존 구매 할인 유지 (중복 할인 없음)"
+        : "구매 할인과 쿠폰 중 더 큰 할인 적용";
+  }
+  $("cartItems").innerHTML =
+    lines.join("") || '<p class="muted">장바구니가 비어 있습니다.</p>';
+  $("count").textContent = count;
+  $("subtotal").textContent = won(subtotal);
+  $("discount").textContent = won(discount);
+  $("total").textContent = won(subtotal - discount);
+  $("checkout").disabled = busy || count === 0 || invalid;
+}
+function add(id) {
+  const p = products.find((x) => x.id === id);
+  if (!p) return;
+  const qty = (cart.get(id) || 0) + 1;
+  if (qty > p.stock) return toast("재고 수량을 초과할 수 없습니다.");
+  cart.set(id, qty);
+  renderCart();
+  toast(`${p.name} 장바구니 추가`);
+}
+let cancelling = false;
+
+function renderOrders() {
+  $("orderList").innerHTML =
+    orders
+      .map((o) => {
+        const cancelled = o.status === "CANCELLED";
+
+        return `<div class="order">
+          <div>
+            <strong>${esc(o.items.map((i) => `${i.name} × ${i.quantity}`).join(", "))}</strong>
+            <br>
+            <small>${esc(new Date(o.createdAt).toLocaleString("ko-KR"))} · ${esc(o.id.slice(0, 8))}</small>
+            <br>
+            <span class="order-state ${cancelled ? "cancelled" : "completed"}">
+              ${cancelled ? "취소 완료" : "주문 완료"}
+            </span>
+          </div>
+          <div class="order-action">
+            <strong>${won(o.total)}</strong>
+            ${
+              cancelled
+                ? ""
+                : `<button type="button"
+                    class="cancel-order"
+                    data-cancel="${esc(o.id)}"
+                    ${cancelling ? "disabled" : ""}>
+                    주문 취소
+                  </button>`
+            }
+          </div>
+        </div>`;
+      })
+      .join("") ||
+    '<p class="muted">아직 주문 내역이 없습니다. 첫 주문을 등록해 보세요.</p>';
+}
+
+$("orderList").onclick = async (e) => {
+  const id = e.target.closest("[data-cancel]")?.dataset.cancel;
+
+  if (!id || cancelling) return;
+
+  if (!confirm("주문을 취소하고 재고를 복구할까요?")) return;
+
+  cancelling = true;
+  renderOrders();
+
+  try {
+    await api(`/api/orders/${encodeURIComponent(id)}/cancel`, {
+      method: "POST",
+    });
+
+    toast("주문 취소 및 재고 복구 완료");
+    await refresh();
+  } catch (error) {
+    toast(error.message);
+    await refresh().catch(() => {});
+  } finally {
+    cancelling = false;
+    renderOrders();
+  }
+};
+
+async function refresh() {
+  [products, orders] = await Promise.all([
+    api("/api/products"),
+    api("/api/orders"),
+  ]);
+  $("productCount").textContent = products.length;
+  renderFilters();
+  renderProducts();
+  renderCart();
+  renderOrders();
+}
+async function health() {
+  try {
+    const h = await api("/health");
+    $("status").textContent = h.status === "ok" ? "ONLINE" : "CHECK";
+    $("status").classList.toggle("green", h.status === "ok");
+  } catch {
+    $("status").textContent = "OFFLINE";
+    $("status").classList.remove("green");
+  }
+}
+$("filters").onclick = (e) => {
+  const c = e.target.dataset.cat;
+  if (c) {
+    category = c;
+    renderFilters();
+    renderProducts();
+  }
+};
+$("search").oninput = renderProducts;
+$("products").onclick = (e) => {
+  if (e.target.dataset.add) add(e.target.dataset.add);
+};
+$("cartOpen").onclick = () => {
+  $("cart").showModal();
+};
+$("cartClose").onclick = () => $("cart").close();
+$("couponCode").oninput = renderCart;
+$("couponChips").onclick = (e) => {
+  if (e.target.dataset.coupon) {
+    $("couponCode").value = e.target.dataset.coupon;
+    renderCart();
+  }
+};
+$("cartItems").onclick = (e) => {
+  const { minus, plus, remove } = e.target.dataset;
+  if (plus) add(plus);
+  if (minus) {
+    const n = (cart.get(minus) || 1) - 1;
+    n ? cart.set(minus, n) : cart.delete(minus);
+  }
+  if (remove) cart.delete(remove);
+  renderCart();
+};
+$("refreshOrders").onclick = () => refresh().catch((e) => toast(e.message));
+$("checkout").onclick = async () => {
+  if (busy) return;
+  busy = true;
+  renderCart();
+  try {
+    const o = await api("/api/orders", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        items: [...cart].map(([id, quantity]) => ({ id, quantity })),
+        coupon: $("couponCode").value.trim().toUpperCase(),
+      }),
+    });
+    cart.clear();
+    $("couponCode").value = "";
+      $("cart").close();
+    toast(`주문 완료 · ${won(o.total)}`);
+    await refresh();
+  } catch (e) {
+    toast(e.message);
+    await refresh().catch(() => {});
+  } finally {
+    busy = false;
+    renderCart();
+  }
+};
+try {
+  info = await api("/api/info");
+  $("couponChips").innerHTML = (info.coupons || [])
+    .map((c) => `<button type="button" data-coupon="${esc(c.code)}">${esc(c.code)} · ${c.type === "percent" ? c.value + "%" : won(c.value)}</button>`)
+    .join("");
+  $("version").textContent = `v${info.version}`;
+  $("build").textContent = info.build === "local" ? "LOCAL" : `#${info.build}`;
+  $("commit").textContent = `Git Commit: ${info.commit.slice(0, 12)}`;
+  $("promo").textContent = info.policy.discountPercent
+    ? `✦ ${won(info.policy.threshold)} 이상 구매 시 ${info.policy.discountPercent}% 할인`
+    : "✦ CLOUD · AI · DEVOPS 교육용 스토어";
+  await refresh();
+} catch (e) {
+  toast(e.message);
+}
+health();
+setInterval(health, 15000);

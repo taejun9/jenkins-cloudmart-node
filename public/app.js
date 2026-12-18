@@ -131,13 +131,24 @@ function add(id) {
   renderCart();
   toast(`${p.name} 장바구니 추가`);
 }
-let cancelling = false;
+let updatingOrder = false;
+
+const statusNames = {
+  COMPLETED: "주문 완료",
+  PREPARING: "배송 준비",
+  SHIPPING: "배송 중",
+  DELIVERED: "배송 완료",
+  CANCELLED: "취소 완료",
+};
 
 function renderOrders() {
   $("orderList").innerHTML =
     orders
       .map((o) => {
-        const cancelled = o.status === "CANCELLED";
+        const status = o.status || "COMPLETED";
+        const cancelled = status === "CANCELLED";
+        const canCancel = ["COMPLETED", "PREPARING"].includes(status);
+        const canAdvance = ["COMPLETED", "PREPARING", "SHIPPING"].includes(status);
 
         return `<div class="order">
           <div>
@@ -146,20 +157,28 @@ function renderOrders() {
             <small>${esc(new Date(o.createdAt).toLocaleString("ko-KR"))} · ${esc(o.id.slice(0, 8))}</small>
             <br>
             <span class="order-state ${cancelled ? "cancelled" : "completed"}">
-              ${cancelled ? "취소 완료" : "주문 완료"}
+              ${esc(statusNames[status] || status)}
             </span>
           </div>
           <div class="order-action">
             <strong>${won(o.total)}</strong>
             ${
-              cancelled
-                ? ""
-                : `<button type="button"
-                    class="cancel-order"
+              canAdvance
+                ? `<button type="button" class="advance-order"
+                    data-advance="${esc(o.id)}"
+                    ${updatingOrder ? "disabled" : ""}>
+                    다음 배송 상태 →
+                  </button>`
+                : ""
+            }
+            ${
+              canCancel
+                ? `<button type="button" class="cancel-order"
                     data-cancel="${esc(o.id)}"
-                    ${cancelling ? "disabled" : ""}>
+                    ${updatingOrder ? "disabled" : ""}>
                     주문 취소
                   </button>`
+                : ""
             }
           </div>
         </div>`;
@@ -168,37 +187,71 @@ function renderOrders() {
     '<p class="muted">아직 주문 내역이 없습니다. 첫 주문을 등록해 보세요.</p>';
 }
 
+function renderStats(s) {
+  const cards = [
+    ["전체 주문", s.totalOrders],
+    ["진행 중 주문", s.activeOrders],
+    ["취소 주문", s.cancelledOrders],
+    ["주문 완료", s.completedOrders],
+    ["배송 준비", s.preparingOrders],
+    ["배송 중", s.shippingOrders],
+    ["배송 완료", s.deliveredOrders],
+    ["순매출", won(s.netSales)],
+  ];
+
+  $("statsPanel").innerHTML = cards
+    .map(
+      ([label, value]) => `
+        <div class="stat-card">
+          <span>${label}</span>
+          <strong>${value}</strong>
+        </div>
+      `,
+    )
+    .join("");
+}
+
 $("orderList").onclick = async (e) => {
-  const id = e.target.closest("[data-cancel]")?.dataset.cancel;
+  const button = e.target.closest("[data-cancel], [data-advance]");
+  if (!button || updatingOrder) return;
 
-  if (!id || cancelling) return;
+  const isCancel = Boolean(button.dataset.cancel);
+  const id = isCancel ? button.dataset.cancel : button.dataset.advance;
 
-  if (!confirm("주문을 취소하고 재고를 복구할까요?")) return;
+  if (isCancel && !confirm("주문을 취소하고 재고를 복구할까요?"))
+    return;
 
-  cancelling = true;
+  updatingOrder = true;
   renderOrders();
 
   try {
-    await api(`/api/orders/${encodeURIComponent(id)}/cancel`, {
+    const action = isCancel ? "cancel" : "next-status";
+
+    await api(`/api/orders/${encodeURIComponent(id)}/${action}`, {
       method: "POST",
     });
 
-    toast("주문 취소 및 재고 복구 완료");
+    toast(isCancel ? "주문 취소 및 재고 복구 완료" : "배송 상태가 변경되었습니다.");
     await refresh();
   } catch (error) {
     toast(error.message);
     await refresh().catch(() => {});
   } finally {
-    cancelling = false;
+    updatingOrder = false;
     renderOrders();
   }
 };
 
 async function refresh() {
-  [products, orders] = await Promise.all([
+  const [nextProducts, nextOrders, stats] = await Promise.all([
     api("/api/products"),
     api("/api/orders"),
+    api("/api/stats"),
   ]);
+
+  products = nextProducts;
+  orders = nextOrders;
+  renderStats(stats);
   $("productCount").textContent = products.length;
   renderFilters();
   renderProducts();
