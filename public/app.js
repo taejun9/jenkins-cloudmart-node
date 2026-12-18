@@ -345,3 +345,51 @@ try {
 }
 health();
 setInterval(health, 15000);
+
+
+// AI service is isolated from the existing shopping and order workflow.
+async function aiHealth() {
+    try {
+        const h = await api('/api/ai/health');
+        $('aiStatus').textContent = h.status === 'ok' ? `AI ONLINE · v${h.version}` : 'AI CHECK';
+    } catch {
+        $('aiStatus').textContent = 'AI OFFLINE · 기존 쇼핑 기능은 이용 가능';
+    }
+}
+$('aiForm').onsubmit = async e => {
+    e.preventDefault();
+    const mode = e.submitter?.value === 'agent' ? 'agent' : 'recommend';
+    const question = $('aiQuestion').value.trim();
+    if (!question) return;
+    const rawBudget = $('aiBudget').value;
+    const budget = rawBudget === '' ? null : Number(rawBudget);
+    const buttons = [...$('aiForm').querySelectorAll('button')];
+    buttons.forEach(b => b.disabled = true);
+    $('aiAnswer').textContent = '조회 중…';
+    $('aiTools').textContent = '';
+    $('aiResults').replaceChildren();
+    try {
+        const data = await api('/api/ai/' + mode, {
+            method: 'POST',
+            headers: {'Content-Type':'application/json'},
+            body: JSON.stringify({question, budget}),
+            signal: AbortSignal.timeout(25000)
+        });
+        const matches = mode === 'recommend' ? data.products :
+            data.tools?.includes('search_products') && Array.isArray(data.result) ? data.result : [];
+        $('aiAnswer').textContent = mode === 'recommend' ?
+            (matches.length ? '조건에 맞는 추천 상품입니다.' : '조건에 맞는 상품이 없습니다.') : data.answer;
+        $('aiTools').textContent = mode === 'agent' ? `모드: ${data.mode} · 호출 도구: ${data.tools.join(', ')}` : 'TF-IDF · 코사인 유사도 · 예산 및 재고 필터';
+        $('aiResults').innerHTML = matches.map(p => `<div><small>추천 상품</small><strong>${esc(p.name)}</strong><p>${esc(won(p.price))} · 재고 ${esc(p.stock)}개</p><button type="button" class="outline" data-ai-add="${esc(p.id)}">장바구니 담기</button></div>`).join('');
+    } catch {
+        $('aiAnswer').textContent = 'AI 서비스에 접근할 수 없습니다. 기존 상품·주문 기능은 이용할 수 있습니다.';
+    } finally {
+        buttons.forEach(b => b.disabled = false);
+    }
+};
+$('aiResults').onclick = async e => {
+    const id = e.target.closest('[data-ai-add]')?.dataset.aiAdd;
+    if (!id) return;
+    try { await refresh(); add(id); } catch (err) { toast(err.message); }
+};
+aiHealth();
