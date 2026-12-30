@@ -67,6 +67,29 @@ export function createApp({
           policy,
           coupons: activeCoupons(),
         });
+      if (process.env.AI_SERVICE_URL && path.startsWith("/api/ai/")) {
+        const chunks = [];
+        for await (const chunk of req) chunks.push(chunk);
+        const body = chunks.length ? Buffer.concat(chunks) : undefined;
+        try {
+          const upstream = await fetch(new URL(req.url, process.env.AI_SERVICE_URL), {
+            method,
+            headers: req.headers["content-type"]
+              ? { "Content-Type": req.headers["content-type"] }
+              : {},
+            body: method === "GET" || method === "HEAD" ? undefined : body,
+            signal: AbortSignal.timeout(25000),
+          });
+          const text = await upstream.text();
+          res.writeHead(upstream.status, {
+            "Content-Type": upstream.headers.get("content-type") || "application/json; charset=utf-8",
+            "Cache-Control": "no-store",
+          });
+          return res.end(text);
+        } catch {
+          return send(res, 503, { error: "AI 서비스에 연결할 수 없습니다." });
+        }
+      }
       const store = await storePromise;
 
       if (method === "GET" && path === "/api/products")

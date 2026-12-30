@@ -1,6 +1,13 @@
 #!/bin/bash
 set -euo pipefail
 export AWS_PAGER=""
+
+# Disabled by default for local execution. Set CLOUDMART_AWS_ENABLED=true to push images to AWS ECR.
+if [[ "${CLOUDMART_AWS_ENABLED:-false}" != "true" ]]; then
+  printf '%s\n' "[ERROR] AWS ECR publish is disabled for local mode. Set CLOUDMART_AWS_ENABLED=true to run." >&2
+  exit 1
+fi
+
 REGION=ap-northeast-2
 REPO="${1:-cloudmart-node}"
 PREFIX="${2:-}"
