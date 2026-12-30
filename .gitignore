@@ -6,3 +6,11 @@ data/
 .venv/
 __pycache__/
 .pytest_cache/
+
+release-plan.json
+release-result.json
+manual-rollback.json
+release-plan.tmp
+release-result.tmp
+manual-rollback.tmp
+screenshots/

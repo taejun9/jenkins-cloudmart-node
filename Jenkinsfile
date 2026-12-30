@@ -1,12 +1,22 @@
 pipeline {
     agent any
+    environment {
+        // AWS & Jenkins deployment stages are disabled for local execution.
+        CLOUDMART_DEPLOY_ENABLED = 'false'
+        CLOUDMART_DOCKER_DEPLOY_ENABLED = 'false'
+        CLOUDMART_ECR_DEPLOY_ENABLED = 'false'
+        CLOUDMART_ECS_DEPLOY_ENABLED = 'false'
+        CLOUDMART_AI_DEPLOY_ENABLED = 'false'
+        CLOUDMART_ECR_PUSH_ENABLED = 'false'
+        CLOUDMART_RELEASE_ENABLED = 'false'
+    }
     options {
         skipDefaultCheckout(true)
         disableConcurrentBuilds()
         disableRestartFromStage()
         skipStagesAfterUnstable()
         buildDiscarder(logRotator(numToKeepStr: '10'))
-        timeout(time: 60, unit: 'MINUTES')
+        timeout(time: 90, unit: 'MINUTES')
     }
     stages {
         stage('Checkout') {
@@ -58,40 +68,49 @@ docker image inspect --format '{{.Id}}' "$IMAGE" > ai-image-id.txt
                 sh 'bash scripts/ai-container-test.sh "$(cat ai-image-ref.txt)"'
             }
         }
+        stage('Quality Gate') {
+            steps { sh 'python3.12 scripts/quality-gate.py' }
+        }
         stage('ECR Push') {
-            when { branch 'main' }
+            when { allOf { branch 'main'; expression { env.CLOUDMART_ECR_PUSH_ENABLED == 'true' } } }
             steps {
                 sh 'bash scripts/publish-ecr.sh'
                 sh 'bash scripts/publish-ecr.sh cloudmart-ai ai-'
                 archiveArtifacts artifacts: 'image-ref.txt,image-id.txt,ecr-tag.txt,ecr-digest-ref.txt,dist/build-info.json,reports/junit.xml,ai-image-ref.txt,ai-image-id.txt,ai-ecr-tag.txt,ai-ecr-digest-ref.txt,reports/ai-junit.xml', fingerprint: true
             }
         }
-        stage('Deploy Container') {
-            when { allOf { branch 'main'; expression { env.CLOUDMART_ECR_DEPLOY_ENABLED == 'true' } } }
+        stage('Production Approval') {
+            when { allOf { branch 'main'; expression { env.CLOUDMART_RELEASE_ENABLED == 'true' } } }
             steps {
-                sshagent(credentials: ['ec2-fastapi-deploy-key']) {
-                    sh 'bash scripts/transfer-ecr.sh'
+                script {
+                    if (!env.CLOUDMART_RELEASE_APPROVER?.trim()) { error('Missing CLOUDMART_RELEASE_APPROVER') }
+                    env.RELEASE_APPROVER = timeout(time: 10, unit: 'MINUTES') {
+                        input message: "Deploy ${env.JOB_NAME} #${env.BUILD_NUMBER} to production? Review ECR digest artifacts first.",
+                              ok: 'Approve deployment', submitter: env.CLOUDMART_RELEASE_APPROVER,
+                              submitterParameter: 'APPROVED_BY'
+                    }.toString()
                 }
             }
         }
-        stage('AI ECS Deploy') {
-            when { allOf { branch 'main'; expression { env.CLOUDMART_AI_DEPLOY_ENABLED == 'true' } } }
+        stage('Record Previous Release') {
+            when { allOf { branch 'main'; expression { env.CLOUDMART_RELEASE_ENABLED == 'true' } } }
             steps {
-                sh 'bash scripts/ai-deploy.sh'
-                archiveArtifacts artifacts: 'ai-ecs-taskdef-arn.txt,ai-ecs-image.txt', fingerprint: true
-                sh 'node scripts/ai-health-check.js'
+                sh 'python3.12 scripts/release.py snapshot'
+                archiveArtifacts artifacts: 'release-plan.json', fingerprint: true
             }
         }
-        stage('ECS Deploy') {
-            when { allOf { branch 'main'; expression { env.CLOUDMART_ECS_DEPLOY_ENABLED == 'true' } } }
-            steps {
-                sh 'bash scripts/ecs-deploy.sh'
-                archiveArtifacts artifacts: 'ecs-taskdef-arn.txt,ecs-image.txt', fingerprint: true
+        stage('Deploy and Verify') {
+            when { allOf { branch 'main'; expression { env.CLOUDMART_RELEASE_ENABLED == 'true' } } }
+            steps { sh 'python3.12 scripts/release.py deploy' }
+            post {
+                always {
+                    archiveArtifacts artifacts: 'release-result.json,ecs-taskdef-arn.txt,ecs-image.txt,ai-ecs-taskdef-arn.txt,ai-ecs-image.txt', allowEmptyArchive: true, fingerprint: true
+                }
             }
         }
-        stage('Health Check') {
-            when { allOf { branch 'main'; expression { env.CLOUDMART_ECS_DEPLOY_ENABLED == 'true' } } }
-            steps { sh 'node scripts/health-check.js' }
-        }
+    }
+    post {
+        success { echo 'Pipeline SUCCESS (check release-result.json for deployment status)' }
+        unsuccessful { echo 'Pipeline not successful. Review release artifacts; do not assume rollback succeeded.' }
     }
 }
