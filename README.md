@@ -116,3 +116,21 @@ GitHub -> Jenkins -> Node.js and Python Tests
 -> Docker Images -> Amazon ECR
 -> AI ECS Service -> CloudMart ECS Service
 -> Health Checks
+
+## Version 1.6.0
+
+New features:
+
+- Explicit JUnit Quality Gate (31 Node.js + 12 Python tests)
+- Manual production deployment approval (Jenkins Input Step)
+- Release metadata tracking (`release-plan.json`, `release-result.json`)
+- Multi-service coordinated deployment and rollback (`scripts/release.py`)
+- Enhanced ECS deployment verification (`scripts/ecs-deploy.sh`, `scripts/ai-deploy.sh`)
+- Local execution mode with optional `AI_SERVICE_URL` proxy (AWS & Jenkins deployment stages disabled by default)
+
+Deployment:
+
+GitHub -> Jenkins -> Node.js and Python Tests
+-> Docker Build & Smoke Tests -> Quality Gate
+-> Amazon ECR Push -> Production Approval
+-> Record Previous Release -> Deploy and Verify (with Rollback)

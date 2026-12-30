@@ -12,6 +12,10 @@ log() { printf '%s\n' "$*" >&2; }
 fail() { log "[ERROR] $*"; exit 1; }
 trap 'rc=$?; log "[ERROR] ai-deploy.sh line ${LINENO} (exit ${rc})"' ERR
 
+# Disabled by default for local execution. Set CLOUDMART_AWS_ENABLED=true to run AWS ECS deployment.
+[[ "${CLOUDMART_AWS_ENABLED:-false}" == "true" ]] \
+    || fail "AWS AI ECS deployment is disabled for local mode. Set CLOUDMART_AWS_ENABLED=true to run."
+
 show_events() {
     aws ecs describe-services \
         --cluster "$CLUSTER" --services "$SERVICE" --region "$REGION" \
